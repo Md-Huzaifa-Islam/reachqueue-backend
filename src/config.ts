@@ -57,6 +57,12 @@ const schema = z.object({
   REPLY_SIM_MIN_DELAY_S: int(10),
   REPLY_SIM_MAX_DELAY_S: int(50),
   LOGIN_RATE_LIMIT_PER_MINUTE: int(10),
+  /** BullMQ job lock and stalled-job check; a killed worker's jobs are redelivered after these. */
+  WORKER_LOCK_MS: int(30_000),
+  WORKER_STALLED_INTERVAL_MS: int(30_000),
+  /** Chaos testing only: probability that a sender process SIGKILLs itself right after the
+   * transport accepted an email and before it is recorded. Never set in production. */
+  CHAOS_KILL_AFTER_SEND_RATE: z.coerce.number().min(0).max(1).default(0),
 });
 
 export type Config = z.infer<typeof schema>;

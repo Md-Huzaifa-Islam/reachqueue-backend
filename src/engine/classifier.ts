@@ -154,7 +154,7 @@ export async function runLabelActions(reply: Reply, label: Label | ReplyLabel): 
       };
       const d = await db().delivery.upsert({
         where: { kind_replyId: { kind: 'CRM', replyId: reply.id } },
-        create: { kind: 'CRM', provider: 'pending', replyId: reply.id, payload },
+        create: { kind: 'CRM', provider: 'pending', replyId: reply.id, payload, createdAt: now() },
         update: {},
       });
       await enqueue(
@@ -171,6 +171,7 @@ export async function runLabelActions(reply: Reply, label: Label | ReplyLabel): 
       await db().notification.create({
         data: {
           kind: 'HOT_LEAD',
+          createdAt: now(),
           title: `${label === 'MEETING_REQUEST' ? 'Meeting request' : 'Interested reply'} from ${who}`,
           body: reply.summary ?? reply.body.slice(0, 200),
           link: `/unibox?reply=${reply.id}`,
@@ -182,6 +183,7 @@ export async function runLabelActions(reply: Reply, label: Label | ReplyLabel): 
           where: { kind_replyId: { kind: 'NOTIFY', replyId: reply.id } },
           create: {
             kind: 'NOTIFY',
+            createdAt: now(),
             provider: 'webhook',
             target: webhookUrl,
             replyId: reply.id,

@@ -3,6 +3,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { launchCampaign, enrollList, launchIssues } from '../src/engine/campaigns.js';
 import { schedulerTick } from '../src/engine/scheduler.js';
 import { processSend } from '../src/engine/sender.js';
+import { recordSendSuccess, resumeMailbox } from '../src/engine/mailboxes.js';
 import { setEnqueueSink } from '../src/engine/queues.js';
 import { manualClock } from '../src/lib/clock.js';
 import { db } from '../src/lib/db.js';
@@ -374,9 +375,9 @@ describe('failures', () => {
     expect((await db().enrollment.findMany()).map((e) => e.status)).toEqual(['ACTIVE', 'ACTIVE']);
   });
 
-  it('auto-pauses a mailbox whose bounce rate goes above 5%', async () => {
+  it('auto-pauses a mailbox whose bounce rate goes above 5% (after 50 sends), and resume starts a fresh window', async () => {
     const mb = await makeMailbox({ dailyLimit: 100 });
-    const { list } = await makeContacts(40, {
+    const { list } = await makeContacts(60, {
       emailFor: (i) => (i % 10 === 0 ? `x${i}@bounce.test` : `p${i}@acme.test`),
     });
     const c = await makeCampaign({ mailboxIds: [mb.id] });
@@ -388,6 +389,33 @@ describe('failures', () => {
     const m = await db().mailbox.findUniqueOrThrow({ where: { id: mb.id } });
     expect(m.status).toBe('PAUSED');
     expect(m.pausedReason).toMatch(/bounce rate/);
+    expect(m.healthSent).toBeGreaterThanOrEqual(50);
+    expect(m.bounceRate).toBeGreaterThan(0.05);
+    // The old rate doesn't re-pause a resumed mailbox on its next send.
+    await resumeMailbox(db(), mb.id);
+    await db().$transaction((tx) => recordSendSuccess(tx, mb.id));
+    expect(await db().mailbox.findUniqueOrThrow({ where: { id: mb.id } })).toMatchObject({
+      status: 'ACTIVE',
+      healthSent: 1,
+      healthBounced: 0,
+    });
+  });
+
+  it('does not pause on a small sample (2 bounces in the first 20 sends)', async () => {
+    const mb = await makeMailbox({ dailyLimit: 100 });
+    const { list } = await makeContacts(20, {
+      emailFor: (i) => (i < 2 ? `x${i}@bounce.test` : `p${i}@acme.test`),
+    });
+    const c = await makeCampaign({ mailboxIds: [mb.id] });
+    await enrollList(c.id, list.id);
+    await launchCampaign(c.id);
+    const q = captureJobs();
+    await schedulerTick();
+    await runSendJobs(q.take('send'));
+    expect(await db().mailbox.findUniqueOrThrow({ where: { id: mb.id } })).toMatchObject({
+      status: 'ACTIVE',
+      bouncedTotal: 2,
+    });
   });
 
   it('blocks launch when a variable has no value and no fallback', async () => {

@@ -251,6 +251,7 @@ export const replyRoutes: FastifyPluginAsyncZod = async (app) => {
           subject,
           body: req.body.body,
           messageId: messageIdFor(`m.${id}`, r.mailbox.email),
+          createdAt: now(),
         },
       });
       await enqueue(

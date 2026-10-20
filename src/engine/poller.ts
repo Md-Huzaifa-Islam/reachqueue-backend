@@ -89,6 +89,7 @@ export async function processInbound(
           sendAttemptId: attempt.id,
           type: 'BOUNCE',
           meta: { soft: true, status: bounce.status ?? null },
+          createdAt: now(),
         },
       });
     }
@@ -124,6 +125,7 @@ export async function processInbound(
         subject: msg.subject.slice(0, 500),
         body: msg.text.slice(0, 20_000),
         receivedAt: now(),
+        createdAt: now(),
         inReplyTo: msg.inReplyTo ?? null,
         references: msg.references.join(' ') || null,
         matchedBy: match?.matchedBy ?? null,

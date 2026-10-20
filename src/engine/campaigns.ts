@@ -191,6 +191,7 @@ export async function enrollList(campaignId: string, listId: string) {
     data: eligible.map((m) => ({
       campaignId,
       contactId: m.contact.id,
+      createdAt: now(),
       currentStepOrder: first?.order ?? 0,
       nextSendAt: live ? (first?.at ?? null) : null,
     })),

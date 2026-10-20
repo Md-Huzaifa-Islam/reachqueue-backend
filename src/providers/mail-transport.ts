@@ -3,6 +3,7 @@ import { ImapFlow } from 'imapflow';
 
 import { db } from '../lib/db.js';
 import { decryptJson } from '../lib/crypto.js';
+import { now } from '../lib/clock.js';
 import { redis } from '../lib/redis.js';
 import { domainOf } from '../shared/email.js';
 
@@ -102,6 +103,7 @@ export class MockTransport implements MailTransport {
       data: {
         mailboxId: this.mailbox.id,
         direction: 'OUTBOUND',
+        createdAt: now(),
         messageId: mail.messageId,
         fromEmail: mail.from.email,
         fromName: mail.from.name,

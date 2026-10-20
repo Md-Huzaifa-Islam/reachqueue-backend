@@ -7,8 +7,8 @@ import { effectiveDailyLimit } from '../shared/ramp.js';
 import { localDate, type SendWindow } from '../shared/window.js';
 
 export const AUTO_PAUSE_BOUNCE_RATE = 0.05;
-/** Bounce rate is only meaningful after this many sends. */
-export const BOUNCE_RATE_MIN_SENDS = 20;
+/** Bounce rate is only meaningful after this many sends (2 bounces in 20 sends is noise). */
+export const BOUNCE_RATE_MIN_SENDS = 50;
 export const AUTO_PAUSE_CONSECUTIVE_FAILURES = 3;
 
 export function mailboxWindow(
@@ -60,7 +60,7 @@ export async function sentToday(mailboxId: string, date: string): Promise<number
 export async function recordSendSuccess(tx: Tx, mailboxId: string): Promise<void> {
   const m = await tx.mailbox.update({
     where: { id: mailboxId },
-    data: { sentTotal: { increment: 1 }, consecutiveFailures: 0 },
+    data: { sentTotal: { increment: 1 }, healthSent: { increment: 1 }, consecutiveFailures: 0 },
   });
   await applyBounceRate(tx, m);
 }
@@ -100,17 +100,24 @@ export async function recordBounce(
     where: { id: mailboxId },
     data: {
       bouncedTotal: { increment: 1 },
-      ...(opts.rejectedAtSend ? { sentTotal: { increment: 1 } } : {}),
+      healthBounced: { increment: 1 },
+      ...(opts.rejectedAtSend ? { sentTotal: { increment: 1 }, healthSent: { increment: 1 } } : {}),
     },
   });
   await applyBounceRate(tx, m);
 }
 
-/** Recomputes the bounce rate; above 5% (after 20 sends) the mailbox is paused. */
+/**
+ * Lifetime bounce rate is shown; the auto-pause rule (> 5% after 50 sends) uses the sends and
+ * bounces since the mailbox was last (re)activated, so resuming starts a fresh health window.
+ */
 async function applyBounceRate(tx: Tx, m: Mailbox): Promise<void> {
   const rate = m.sentTotal > 0 ? m.bouncedTotal / m.sentTotal : 0;
+  const windowRate = m.healthSent > 0 ? m.healthBounced / m.healthSent : 0;
   const pause =
-    m.status === 'ACTIVE' && m.sentTotal >= BOUNCE_RATE_MIN_SENDS && rate > AUTO_PAUSE_BOUNCE_RATE;
+    m.status === 'ACTIVE' &&
+    m.healthSent >= BOUNCE_RATE_MIN_SENDS &&
+    windowRate > AUTO_PAUSE_BOUNCE_RATE;
   if (!pause && Math.abs(rate - m.bounceRate) < 1e-9) return;
   await tx.mailbox.update({
     where: { id: m.id },
@@ -119,10 +126,25 @@ async function applyBounceRate(tx: Tx, m: Mailbox): Promise<void> {
       ...(pause
         ? {
             status: 'PAUSED',
-            pausedReason: `Auto-paused: bounce rate ${(rate * 100).toFixed(1)}% is above 5%`,
+            pausedReason: `Auto-paused: bounce rate ${(windowRate * 100).toFixed(1)}% is above 5%`,
           }
         : {}),
     },
   });
-  if (pause) logger.warn({ mailboxId: m.id, rate }, 'mailbox auto-paused (bounce rate)');
+  if (pause)
+    logger.warn({ mailboxId: m.id, rate: windowRate }, 'mailbox auto-paused (bounce rate)');
+}
+
+/** Manual resume: clears the failure streak and starts a new health window. */
+export async function resumeMailbox(tx: Tx, mailboxId: string): Promise<Mailbox> {
+  return tx.mailbox.update({
+    where: { id: mailboxId },
+    data: {
+      status: 'ACTIVE',
+      pausedReason: null,
+      consecutiveFailures: 0,
+      healthSent: 0,
+      healthBounced: 0,
+    },
+  });
 }

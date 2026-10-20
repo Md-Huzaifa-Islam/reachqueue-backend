@@ -140,6 +140,9 @@ model Mailbox {
   bounceRate          Float           @default(0)
   sentTotal           Int             @default(0)
   bouncedTotal        Int             @default(0)
+  // Auto-pause looks at sends/bounces since the mailbox was (re)activated; totals stay lifetime.
+  healthSent          Int             @default(0)
+  healthBounced       Int             @default(0)
   consecutiveFailures Int             @default(0)
   lastError           String?
   lastErrorAt         DateTime?

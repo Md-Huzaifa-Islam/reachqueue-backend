@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "Mailbox" ADD COLUMN     "healthBounced" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN     "healthSent" INTEGER NOT NULL DEFAULT 0;

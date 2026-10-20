@@ -11,6 +11,7 @@ import { processManualReply } from '../engine/manual-reply.js';
 import { dispatchPolls, pollMailbox } from '../engine/poller.js';
 import { closeQueues, queue, queueConnection, type QueueName } from '../engine/queues.js';
 import { schedulerTick } from '../engine/scheduler.js';
+import { upsertSchedulers } from '../engine/schedules.js';
 import { processSend, type SendJob } from '../engine/sender.js';
 import { deliverSimulated, simulatorTick } from '../engine/simulator.js';
 import { recordTrackingEvent } from '../engine/tracking.js';
@@ -39,8 +40,9 @@ function work(name: QueueName, processor: Processor, concurrency = 1) {
     connection: queueConnection(),
     prefix: config().QUEUE_PREFIX,
     concurrency,
-    // A crashed worker's active jobs are moved back to waiting after this interval.
-    stalledInterval: 30_000,
+    // A crashed worker's active jobs are moved back to waiting after the lock expires.
+    lockDuration: config().WORKER_LOCK_MS,
+    stalledInterval: config().WORKER_STALLED_INTERVAL_MS,
     maxStalledCount: 3,
   });
   w.on('failed', (job, err) => {
@@ -58,11 +60,7 @@ async function start(role: Role) {
   const c = config();
   switch (role) {
     case 'scheduler':
-      await queue('schedule').upsertJobScheduler(
-        'scheduler-tick',
-        { every: c.SCHEDULER_INTERVAL_MS },
-        { name: 'tick' },
-      );
+      await upsertSchedulers(['scheduler']);
       work('schedule', () => schedulerTick());
       break;
     case 'sender':
@@ -75,6 +73,14 @@ async function start(role: Role) {
           const outcome = await processSend(job.data as SendJob, {
             attemptsMade: job.attemptsMade,
             maxAttempts: job.opts.attempts ?? 5,
+            ...(c.CHAOS_KILL_AFTER_SEND_RATE > 0
+              ? {
+                  afterTransportSend: () => {
+                    if (Math.random() < c.CHAOS_KILL_AFTER_SEND_RATE)
+                      process.kill(process.pid, 'SIGKILL');
+                  },
+                }
+              : {}),
           });
           if (outcome.status === 'deferred') {
             // Throttled / leased elsewhere: park the job without using a retry attempt.
@@ -87,11 +93,7 @@ async function start(role: Role) {
       );
       break;
     case 'inbox-poller':
-      await queue('inbox').upsertJobScheduler(
-        'poll-dispatch',
-        { every: 10_000 },
-        { name: 'dispatch' },
-      );
+      await upsertSchedulers(['inbox']);
       work(
         'inbox',
         async (job) => {
@@ -120,15 +122,7 @@ async function start(role: Role) {
       work('tracking', (job) => recordTrackingEvent(job.data as never), 8);
       break;
     case 'reply-simulator':
-      if (c.REPLY_SIMULATOR) {
-        await queue('simulator').upsertJobScheduler(
-          'simulator-tick',
-          { every: c.REPLY_SIM_INTERVAL_MS },
-          { name: 'tick' },
-        );
-      } else {
-        await queue('simulator').removeJobScheduler('simulator-tick');
-      }
+      await upsertSchedulers(['simulator']);
       work(
         'simulator',
         (job) => (job.name === 'tick' ? simulatorTick() : deliverSimulated(job.data as never)),

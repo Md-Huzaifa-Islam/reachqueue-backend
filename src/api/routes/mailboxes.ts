@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { db } from '../../lib/db.js';
 import { decryptJson, encryptJson } from '../../lib/crypto.js';
 import { now } from '../../lib/clock.js';
-import { dailyLimitFor } from '../../engine/mailboxes.js';
+import { dailyLimitFor, resumeMailbox } from '../../engine/mailboxes.js';
 import { transportFor, SendError, type SmtpCredentials } from '../../providers/mail-transport.js';
 import { normalizeEmail } from '../../shared/email.js';
 import { isOpen } from '../../shared/window.js';
@@ -89,6 +89,8 @@ function present(m: Mailbox, sentToday: number) {
     sentTotal: m.sentTotal,
     bouncedTotal: m.bouncedTotal,
     consecutiveFailures: m.consecutiveFailures,
+    healthSent: m.healthSent,
+    healthBounced: m.healthBounced,
     lastError: m.lastError,
     lastErrorAt: m.lastErrorAt,
     lastPolledAt: m.lastPolledAt,
@@ -209,7 +211,7 @@ export const mailboxRoutes: FastifyPluginAsyncZod = async (app) => {
         rampTarget: b.rampTarget !== undefined ? b.rampTarget : prev.rampTarget,
       });
       const resumed = b.status === 'ACTIVE' && prev.status !== 'ACTIVE';
-      const m = await db().mailbox.update({
+      let m = await db().mailbox.update({
         where: { id: prev.id },
         data: {
           ...(b.fromName !== undefined ? { fromName: b.fromName } : {}),
@@ -241,10 +243,10 @@ export const mailboxRoutes: FastifyPluginAsyncZod = async (app) => {
                 ...(b.status === 'PAUSED' ? { pausedReason: 'Paused manually' } : {}),
               }
             : {}),
-          // Resuming clears the auto-pause state.
-          ...(resumed ? { pausedReason: null, consecutiveFailures: 0 } : {}),
         },
       });
+      // Resuming clears the auto-pause state and starts a fresh health window.
+      if (resumed) m = await resumeMailbox(db(), m.id);
       const sent = await sentTodayFor([m]);
       return present(m, sent.get(`${m.id}:${dailyLimitFor(m).date}`) ?? 0);
     },

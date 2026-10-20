@@ -17,7 +17,7 @@ export async function suppress(
   const e = normalizeEmail(email);
   await tx.suppression.upsert({
     where: { email: e },
-    create: { email: e, reason, ...(note ? { note } : {}) },
+    create: { email: e, reason, createdAt: now(), ...(note ? { note } : {}) },
     update: {},
   });
   const status =
@@ -52,7 +52,9 @@ export async function applyHardBounce(
       select: { id: true },
     });
     if (already) return;
-    await tx.event.create({ data: { sendAttemptId, type: 'BOUNCE', meta: meta as object } });
+    await tx.event.create({
+      data: { sendAttemptId, type: 'BOUNCE', meta: meta as object, createdAt: now() },
+    });
     if (opts.markFailed) {
       await tx.sendAttempt.update({
         where: { id: sendAttemptId },
@@ -83,7 +85,7 @@ export async function unsubscribe(
       });
       if (!already) {
         await tx.event.create({
-          data: { sendAttemptId, type: 'UNSUBSCRIBE', meta: { source, at: now().toISOString() } },
+          data: { sendAttemptId, type: 'UNSUBSCRIBE', meta: { source }, createdAt: now() },
         });
       }
     }

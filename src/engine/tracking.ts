@@ -32,8 +32,14 @@ export async function recordTrackingEvent(data: {
     select: { id: true },
   });
   if (!exists) return false;
+  const at = typeof data.meta.at === 'string' ? new Date(data.meta.at) : now();
   await db().event.create({
-    data: { sendAttemptId: data.sendAttemptId, type: data.type, meta: data.meta as object },
+    data: {
+      sendAttemptId: data.sendAttemptId,
+      type: data.type,
+      meta: data.meta as object,
+      createdAt: at,
+    },
   });
   return true;
 }

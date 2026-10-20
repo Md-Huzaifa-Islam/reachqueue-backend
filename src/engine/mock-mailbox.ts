@@ -20,6 +20,7 @@ export async function deliverInbound(m: {
     data: {
       mailboxId: m.mailboxId,
       direction: 'INBOUND',
+      createdAt: now(),
       messageId: m.messageId,
       fromEmail: m.fromEmail,
       ...(m.fromName ? { fromName: m.fromName } : {}),
