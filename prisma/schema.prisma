@@ -1,0 +1,469 @@
+// ReachQueue data model (spec §5, plus the operational tables the engine needs:
+// import jobs, deliveries to the CRM/webhooks, manual replies, workspace settings).
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  MEMBER
+}
+
+enum MailboxProvider {
+  SMTP
+  MOCK
+}
+
+enum MailboxStatus {
+  ACTIVE
+  PAUSED
+  ERROR
+}
+
+enum ContactStatus {
+  ACTIVE
+  BOUNCED
+  UNSUBSCRIBED
+  BLOCKED
+}
+
+enum SuppressionReason {
+  UNSUBSCRIBED
+  BOUNCED
+  BLOCKED
+}
+
+enum CampaignStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  COMPLETED
+}
+
+enum StepType {
+  EMAIL
+  WAIT
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  REPLIED
+  BOUNCED
+  UNSUBSCRIBED
+  COMPLETED
+  PAUSED
+}
+
+enum SendStatus {
+  RESERVED
+  SENT
+  FAILED
+}
+
+enum EventType {
+  OPEN
+  CLICK
+  BOUNCE
+  UNSUBSCRIBE
+}
+
+enum ReplyLabel {
+  INTERESTED
+  MEETING_REQUEST
+  NOT_NOW
+  NOT_INTERESTED
+  UNSUBSCRIBE
+  OUT_OF_OFFICE
+  WRONG_PERSON
+  OTHER
+}
+
+enum MockDirection {
+  OUTBOUND // sent by one of our mock mailboxes (the recipient's view)
+  INBOUND // arriving in a mock mailbox (replies, bounces, auto-replies)
+}
+
+enum ImportStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum DeliveryKind {
+  CRM
+  NOTIFY
+}
+
+enum DeliveryStatus {
+  PENDING
+  DELIVERED
+  FAILED
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         Role     @default(MEMBER)
+  createdAt    DateTime @default(now())
+}
+
+model Mailbox {
+  id                  String          @id @default(uuid()) @db.Uuid
+  email               String          @unique
+  fromName            String
+  smtpEnc             String? // AES-256-GCM encrypted JSON {host, port, secure, user, pass}
+  imapEnc             String?
+  provider            MailboxProvider @default(MOCK)
+  dailyLimit          Int             @default(50)
+  rampStart           Int? // warmup-lite: daily limit grows from rampStart ...
+  rampTarget          Int? // ... to rampTarget over rampDays days, never above dailyLimit
+  rampDays            Int             @default(0)
+  rampStartedAt       DateTime?       @db.Date
+  minDelaySec         Int             @default(60)
+  maxDelaySec         Int             @default(180)
+  windowDays          Int[]           @default([1, 2, 3, 4, 5]) // ISO weekdays, 1 = Monday
+  windowStart         String          @default("08:00") // local HH:MM, inclusive
+  windowEnd           String          @default("18:00") // local HH:MM, exclusive
+  timezone            String          @default("UTC")
+  signature           String          @default("")
+  status              MailboxStatus   @default(ACTIVE)
+  bounceRate          Float           @default(0)
+  sentTotal           Int             @default(0)
+  bouncedTotal        Int             @default(0)
+  consecutiveFailures Int             @default(0)
+  lastError           String?
+  lastErrorAt         DateTime?
+  pausedReason        String?
+  pollCursor          String? // last IMAP UID (or mock sequence) processed by the inbox poller
+  lastPolledAt        DateTime?
+  createdAt           DateTime        @default(now())
+
+  campaigns     CampaignMailbox[]
+  enrollments   Enrollment[]
+  sendAttempts  SendAttempt[]
+  replies       Reply[]
+  mockEmails    MockEmail[]
+  counters      DailyMailboxCounter[]
+  manualReplies ManualReply[]
+}
+
+model Contact {
+  id        String        @id @default(uuid()) @db.Uuid
+  email     String        @unique
+  firstName String?
+  lastName  String?
+  company   String?
+  domain    String
+  title     String?
+  vars      Json          @default("{}")
+  status    ContactStatus @default(ACTIVE)
+  hotAt     DateTime? // set when a positive reply arrives
+  createdAt DateTime      @default(now())
+
+  lists       ContactListMember[]
+  enrollments Enrollment[]
+
+  @@index([domain])
+  @@index([status])
+}
+
+model ContactList {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  createdAt DateTime @default(now())
+
+  members ContactListMember[]
+  imports ImportJob[]
+}
+
+model ContactListMember {
+  listId    String      @db.Uuid
+  contactId String      @db.Uuid
+  list      ContactList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  contact   Contact     @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@id([listId, contactId])
+  @@index([contactId])
+}
+
+model Suppression {
+  email     String            @id
+  reason    SuppressionReason
+  note      String?
+  createdAt DateTime          @default(now())
+}
+
+model ImportJob {
+  id          String       @id @default(uuid()) @db.Uuid
+  listId      String       @db.Uuid
+  list        ContactList  @relation(fields: [listId], references: [id], onDelete: Cascade)
+  filename    String
+  csv         String // raw upload, kept in the DB so API and worker share no volume
+  mapping     Json // { email: "Email", firstName: "First name", ..., vars: { plan: "Plan" } }
+  status      ImportStatus @default(QUEUED)
+  totalRows   Int          @default(0)
+  imported    Int          @default(0)
+  updated     Int          @default(0)
+  skipped     Int          @default(0)
+  errorRows   Json         @default("[]") // [{ row, email, error }]
+  error       String?
+  createdAt   DateTime     @default(now())
+  completedAt DateTime?
+}
+
+model Campaign {
+  id          String         @id @default(uuid()) @db.Uuid
+  name        String
+  status      CampaignStatus @default(DRAFT)
+  settings    Json           @default("{}") // see src/shared/campaign-settings.ts
+  scheduleTz  String         @default("UTC")
+  launchedAt  DateTime?
+  completedAt DateTime?
+  createdAt   DateTime       @default(now())
+
+  mailboxes   CampaignMailbox[]
+  steps       Step[]
+  enrollments Enrollment[]
+}
+
+model CampaignMailbox {
+  campaignId String   @db.Uuid
+  mailboxId  String   @db.Uuid
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  mailbox    Mailbox  @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, mailboxId])
+}
+
+model Step {
+  id         String   @id @default(uuid()) @db.Uuid
+  campaignId String   @db.Uuid
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  order      Int
+  type       StepType
+  waitDays   Int      @default(0)
+  sameThread Boolean  @default(false)
+
+  variants     Variant[]
+  sendAttempts SendAttempt[]
+
+  @@unique([campaignId, order])
+}
+
+model Variant {
+  id      String @id @default(uuid()) @db.Uuid
+  stepId  String @db.Uuid
+  step    Step   @relation(fields: [stepId], references: [id], onDelete: Cascade)
+  label   String @default("A")
+  subject String @default("")
+  body    String @default("")
+  weight  Int    @default(50)
+
+  sendAttempts SendAttempt[]
+}
+
+model Enrollment {
+  id               String           @id @default(uuid()) @db.Uuid
+  campaignId       String           @db.Uuid
+  campaign         Campaign         @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contactId        String           @db.Uuid
+  contact          Contact          @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  mailboxId        String?          @db.Uuid // sticky after step 1 (thread consistency)
+  mailbox          Mailbox?         @relation(fields: [mailboxId], references: [id], onDelete: SetNull)
+  currentStepOrder Int              @default(0) // order of the next step to process
+  nextSendAt       DateTime?
+  status           EnrollmentStatus @default(ACTIVE)
+  stopReason       String?
+  pausedUntil      DateTime?
+  threadMessageId  String? // Message-ID of the first email, for same-thread follow-ups
+  threadSubject    String?
+  lastError        String?
+  queuedAt         DateTime? // a send job is in flight (cleared when the sender finishes)
+  queuedMailboxId  String?          @db.Uuid
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  sendAttempts SendAttempt[]
+  replies      Reply[]
+
+  @@unique([campaignId, contactId])
+  @@index([status, nextSendAt])
+  @@index([contactId])
+  @@index([queuedMailboxId, queuedAt])
+}
+
+model SendAttempt {
+  id           String     @id @default(uuid()) @db.Uuid
+  enrollmentId String     @db.Uuid
+  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  stepId       String     @db.Uuid
+  step         Step       @relation(fields: [stepId], references: [id], onDelete: Cascade)
+  variantId    String     @db.Uuid
+  variant      Variant    @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  mailboxId    String     @db.Uuid
+  mailbox      Mailbox    @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  status       SendStatus @default(RESERVED)
+  messageId    String     @unique // generated before sending, so a retry can look it up
+  subject      String
+  toEmail      String
+  body         String? // rendered HTML as sent (thread view, classifier context)
+  error        String?
+  attempt      Int        @default(1)
+  reservedAt   DateTime   @default(now())
+  leaseUntil   DateTime // a RESERVED row past its lease belongs to a crashed worker
+  counterDate  String // mailbox-local YYYY-MM-DD the daily cap slot was taken from
+  sentAt       DateTime?
+
+  events Event[]
+
+  @@unique([enrollmentId, stepId])
+  @@index([mailboxId, sentAt])
+  @@index([status, sentAt])
+  @@index([toEmail])
+}
+
+model Event {
+  id            String      @id @default(uuid()) @db.Uuid
+  sendAttemptId String      @db.Uuid
+  sendAttempt   SendAttempt @relation(fields: [sendAttemptId], references: [id], onDelete: Cascade)
+  type          EventType
+  meta          Json        @default("{}")
+  createdAt     DateTime    @default(now())
+
+  @@index([sendAttemptId, type])
+  @@index([type, createdAt])
+}
+
+model Reply {
+  id                String      @id @default(uuid()) @db.Uuid
+  mailboxId         String      @db.Uuid
+  mailbox           Mailbox     @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  enrollmentId      String?     @db.Uuid
+  enrollment        Enrollment? @relation(fields: [enrollmentId], references: [id], onDelete: SetNull)
+  sendAttemptId     String?     @db.Uuid // the sent email this replies to (when matched)
+  providerMessageId String // Message-ID of the reply itself; dedupes repeated polls
+  fromEmail         String
+  fromName          String?
+  subject           String
+  body              String
+  receivedAt        DateTime
+  inReplyTo         String?
+  references        String?
+  matchedBy         String? // HEADER | FALLBACK | null (unmatched)
+  isAuto            Boolean     @default(false)
+  label             ReplyLabel?
+  confidence        Float?
+  summary           String?
+  suggestedReply    String?
+  classifiedBy      String? // llm provider name, "mock" or "fallback"
+  classifyAttempts  Int         @default(0)
+  classifiedAt      DateTime?
+  correctedLabel    ReplyLabel? // set by a human; equal to label = confirmed
+  reviewedAt        DateTime?
+  oooUntil          DateTime?
+  readAt            DateTime?
+  createdAt         DateTime    @default(now())
+
+  manualReplies ManualReply[]
+
+  @@unique([mailboxId, providerMessageId])
+  @@index([label, receivedAt])
+  @@index([receivedAt])
+  @@index([enrollmentId])
+}
+
+model ManualReply {
+  id        String     @id @default(uuid()) @db.Uuid
+  replyId   String     @db.Uuid
+  reply     Reply      @relation(fields: [replyId], references: [id], onDelete: Cascade)
+  mailboxId String     @db.Uuid
+  mailbox   Mailbox    @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  authorId  String?    @db.Uuid
+  subject   String
+  body      String
+  messageId String     @unique
+  status    SendStatus @default(RESERVED)
+  error     String?
+  createdAt DateTime   @default(now())
+  sentAt    DateTime?
+}
+
+model MockEmail {
+  id          String        @id @default(uuid()) @db.Uuid
+  seq         Int           @default(autoincrement()) // monotonic cursor for the mock inbox reader
+  mailboxId   String        @db.Uuid
+  mailbox     Mailbox       @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  direction   MockDirection
+  messageId   String
+  fromEmail   String
+  fromName    String?
+  to          String
+  subject     String
+  body        String // HTML for outbound, text for inbound
+  text        String?
+  headers     Json          @default("{}")
+  raw         String? // full RFC 822 source of inbound mail (read by the mock inbox reader)
+  simulatedAt DateTime? // reply simulator has decided this email's fate
+  createdAt   DateTime      @default(now())
+
+  @@unique([seq])
+  @@index([mailboxId, direction, seq])
+  @@index([direction, simulatedAt])
+  @@index([messageId])
+  @@index([to])
+}
+
+model DailyMailboxCounter {
+  mailboxId String  @db.Uuid
+  mailbox   Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  date      String // mailbox-local YYYY-MM-DD
+  sent      Int     @default(0)
+
+  @@id([mailboxId, date])
+}
+
+model Delivery {
+  id          String         @id @default(uuid()) @db.Uuid
+  kind        DeliveryKind
+  provider    String // mock | hubspot | webhook
+  replyId     String?        @db.Uuid
+  target      String?
+  payload     Json
+  status      DeliveryStatus @default(PENDING)
+  attempts    Int            @default(0)
+  lastError   String?
+  response    Json?
+  createdAt   DateTime       @default(now())
+  deliveredAt DateTime?
+
+  @@unique([kind, replyId])
+  @@index([createdAt])
+}
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  kind      String
+  title     String
+  body      String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([createdAt])
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}

@@ -1,0 +1,107 @@
+name: reachqueue-backend
+
+# One image, many roles: the API plus one container per worker process (spec §2).
+x-app-env: &app-env
+  NODE_ENV: ${NODE_ENV:-production}
+  DATABASE_URL: postgresql://${POSTGRES_USER:-reachqueue}:${POSTGRES_PASSWORD:-reachqueue}@postgres:5432/${POSTGRES_DB:-reachqueue}
+  REDIS_URL: redis://redis:6379
+  JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-secret-change-me-0123456789}
+  CREDENTIALS_KEY: ${CREDENTIALS_KEY:-ZGV2LW9ubHktY3JlZGVudGlhbHMta2V5LTMyLWJ5dGU=}
+  TRACKING_SECRET: ${TRACKING_SECRET:-dev-only-tracking-secret-change-me-0123456789}
+  APP_URL: ${APP_URL:-http://localhost:3050}
+  PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:4050}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3050}
+
+x-worker: &worker
+  image: reachqueue-api:local
+  restart: unless-stopped
+  env_file: [{ path: .env, required: false }]
+  healthcheck:
+    test: ['CMD', 'node', 'dist/workers/health.js']
+    interval: 15s
+    timeout: 5s
+    start_period: 20s
+    retries: 3
+  depends_on:
+    api: { condition: service_healthy }
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-reachqueue}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-reachqueue}
+      POSTGRES_DB: ${POSTGRES_DB:-reachqueue}
+    command: ['postgres', '-c', 'max_connections=200']
+    ports: ['${POSTGRES_PORT:-5445}:5432']
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER}']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    ports: ['${REDIS_PORT:-6395}:6379']
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    image: reachqueue-api:local
+    restart: unless-stopped
+    env_file: [{ path: .env, required: false }]
+    environment: *app-env
+    ports: ['${API_PORT:-4050}:4050']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    networks:
+      default:
+        aliases: [api]
+
+  scheduler:
+    <<: *worker
+    command: ['node', 'dist/workers/main.js', 'scheduler,importer']
+    environment: { <<: *app-env, SERVICE_NAME: scheduler, RUN_MIGRATIONS: 'false' }
+
+  sender:
+    <<: *worker
+    command: ['node', 'dist/workers/main.js', 'sender']
+    environment: { <<: *app-env, SERVICE_NAME: sender, RUN_MIGRATIONS: 'false' }
+
+  inbox-poller:
+    <<: *worker
+    command: ['node', 'dist/workers/main.js', 'inbox-poller']
+    environment: { <<: *app-env, SERVICE_NAME: inbox-poller, RUN_MIGRATIONS: 'false' }
+
+  classifier:
+    <<: *worker
+    command: ['node', 'dist/workers/main.js', 'classifier']
+    environment: { <<: *app-env, SERVICE_NAME: classifier, RUN_MIGRATIONS: 'false' }
+
+  webhooks:
+    <<: *worker
+    command: ['node', 'dist/workers/main.js', 'webhooks']
+    environment: { <<: *app-env, SERVICE_NAME: webhooks, RUN_MIGRATIONS: 'false' }
+
+  reply-simulator:
+    <<: *worker
+    command: ['node', 'dist/workers/main.js', 'reply-simulator']
+    environment: { <<: *app-env, SERVICE_NAME: reply-simulator, RUN_MIGRATIONS: 'false' }
+
+volumes:
+  pgdata:
+  redisdata:
+
+networks:
+  default:
+    name: reachqueue-net
