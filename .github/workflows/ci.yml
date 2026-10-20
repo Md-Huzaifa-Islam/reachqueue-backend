@@ -50,5 +50,12 @@ jobs:
           docker compose up -d --build --wait
           curl -fsS http://localhost:4050/api/ready
           docker compose ps
+      - name: Seed demo data and check the API serves it
+        run: |
+          docker compose exec -T -e LOG_LEVEL=warn api node dist/seed/seed.js
+          TOKEN=$(curl -fsS -X POST http://localhost:4050/api/v1/auth/login -H 'content-type: application/json' \
+            -d '{"email":"admin@reachqueue.dev","password":"Demo1234!"}' | node -e 'process.stdin.on("data",d=>console.log(JSON.parse(d).token))')
+          curl -fsS http://localhost:4050/api/v1/campaigns -H "authorization: Bearer $TOKEN" \
+            | node -e 'process.stdin.on("data",d=>{const c=JSON.parse(d);console.log(c.map(x=>x.name+": "+x.status+", "+x.sent+" sent").join("\n"));if(c.length!==3)process.exit(1)})'
       - if: failure()
         run: docker compose logs --tail 200
