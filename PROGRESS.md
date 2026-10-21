@@ -24,3 +24,9 @@ Phases follow spec §12. Each entry: what was done, how it was verified, what's 
 - Done: `pnpm loadtest` → `docs/throughput-report.md` (real worker processes, isolated DB + Redis db 2).
 - Found & fixed: the scheduler pushed contacts to tomorrow when capacity was only reserved by in-flight sends, so a mailbox could end a day at 499/500; now only a used-up cap defers to tomorrow. 6–8 s pacing left only 3% headroom over 10,000/h, so the paced phase uses 5–7 s.
 - Verified: PASS — 11,556 sends/hour sustained (min gap 5.02 s), exactly 10,000 sends at 20×500 caps with 3 SIGKILLed senders and 0 duplicates, tracking p95 9.8 ms. Also fixed from browser review: curly apostrophes missed the keyword classifier (65 tests).
+
+## Final verification (2026-10-21)
+
+- Clean-room run from fresh GitHub clones of both repos (no `.env`, fresh volumes): stack healthy, seed → 2,000 contacts, completed/active/draft campaigns, 159 classified replies; readiness green; backend lint, typecheck and 66 tests pass; frontend Playwright 3/3.
+- CI green on both repos (frontend e2e job skipped while the repos are private).
+- Open: live OpenAI/Anthropic/HubSpot/SMTP need the owner's keys (`docs/portfolio.md`).
