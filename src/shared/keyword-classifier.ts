@@ -132,7 +132,8 @@ export function suggestedReplyFor(label: Label, firstName?: string | null): stri
 
 export function keywordClassify(text: string, firstName?: string | null): Classification {
   // Ignore the quoted original email so our own wording ("interested?") doesn't count.
-  const own = stripQuoted(text);
+  // Mail clients send typographic quotes (let’s, I’m); the rules are written with ASCII ones.
+  const own = stripQuoted(text).replace(/[\u2018\u2019\u02BC]/g, "'").replace(/[\u201C\u201D]/g, '"');
   for (const rule of RULES) {
     const hits = rule.patterns.filter((p) => p.test(own)).length;
     if (hits > 0) {

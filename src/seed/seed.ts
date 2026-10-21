@@ -494,7 +494,7 @@ async function main() {
   logger.warn({ ...r1 }, 'completed campaign replayed');
 
   // ---- Campaign 2: active, started two days ago; continues live when workers run
-  const activeStart = new Date(end.getTime() - 2 * DAY);
+  const activeStart = new Date(end.getTime() - 3 * DAY);
   activeStart.setUTCHours(6, 0, 0, 0);
   clock.set(new Date(activeStart.getTime() - DAY));
   const active = await createCampaign('Agency Partner Program — UK', ACTIVE_SEQUENCE, {

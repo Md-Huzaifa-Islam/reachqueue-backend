@@ -12,3 +12,15 @@ Phases follow spec §12. Each entry: what was done, how it was verified, what's 
 - Tracking: HMAC-signed open/click/unsubscribe tokens, one-click unsubscribe (RFC 8058), events written by the webhooks worker.
 - Verified: lint, typecheck, 62 tests (shared modules, sending engine, reply pipeline, API). Found and fixed while testing: bounce-rate pause never re-checked when early bounces came before the 20-send minimum; greylisting (recipient 4xx) wrongly counted toward pausing our mailbox; Fastify's default 100-char param limit returned 414 for click links; campaign schedule reschedule ignored the sticky mailbox's window.
 - Next: seed (2,000 contacts, 3 campaigns, ~150 classified replies), Docker run, process-kill idempotency test, load test.
+
+## Seed, crash test, mailbox health (2026-10-21)
+
+- Done: `pnpm seed` replays 30 days through the real pipeline with a moved clock (CSV importer, scheduler, sender, simulator, poller, classifier, webhooks): 2,000 contacts in 3 lists, a completed / active / draft campaign, ~150 classified replies, human review for accuracy stats, manual replies; the active campaign continues live when the workers run. Process-kill test with real sender processes.
+- Found & fixed: the replay's stale-queue guard re-enqueued jobs still waiting (deduped like BullMQ now); a mailbox auto-paused after 2 bounces in 20 sends and lifetime bounce rate re-paused it right after a resume → minimum 50 sends and a health window that restarts on resume; Postgres `now()` defaults ignored the replay clock → timestamps follow the app clock.
+- Verified: 64 tests; crash test 6 SIGKILLed senders → 80/80 sent, 0 duplicates; seed in Docker, live sending and live reply classification observed.
+
+## Phase 10 — Load test (2026-10-21)
+
+- Done: `pnpm loadtest` → `docs/throughput-report.md` (real worker processes, isolated DB + Redis db 2).
+- Found & fixed: the scheduler pushed contacts to tomorrow when capacity was only reserved by in-flight sends, so a mailbox could end a day at 499/500; now only a used-up cap defers to tomorrow. 6–8 s pacing left only 3% headroom over 10,000/h, so the paced phase uses 5–7 s.
+- Verified: PASS — 11,556 sends/hour sustained (min gap 5.02 s), exactly 10,000 sends at 20×500 caps with 3 SIGKILLed senders and 0 duplicates, tracking p95 9.8 ms. Also fixed from browser review: curly apostrophes missed the keyword classifier (65 tests).

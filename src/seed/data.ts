@@ -316,7 +316,7 @@ export const DRAFT_SEQUENCE = [
       {
         label: 'B',
         weight: 33,
-        subject: '{{firstName|Quick}} question about fulfilment',
+        subject: 'Quick question about fulfilment, {{firstName|there}}',
         body: '<p>{Hi|Hello} {{firstName|there}},</p><p>How is {{company|your team}} planning for the holiday rush this year? We have a 1-page checklist other ops leads in {{city}} found useful. Want me to send it?</p>',
       },
       {

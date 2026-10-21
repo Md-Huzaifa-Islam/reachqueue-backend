@@ -243,6 +243,11 @@ describe('keyword classifier', () => {
     expect(keywordClassify(text).label).toBe(label);
   });
 
+  it('handles typographic apostrophes', () => {
+    expect(keywordClassify('Sure, let’s set up a call. Are you free Thursday at 2pm?').label).toBe('MEETING_REQUEST');
+    expect(keywordClassify('I’m not the right person for this.').label).toBe('WRONG_PERSON');
+  });
+
   it('ignores quoted history', () => {
     expect(
       keywordClassify('No thanks.\n\nOn Mon, Jane wrote:\n> Interested in a quick call?').label,

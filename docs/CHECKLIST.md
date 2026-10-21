@@ -16,7 +16,7 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done & verified · `[!]` blo
 
 - [x] Prisma schema for every spec §5 table (+ ImportJob, Delivery, ManualReply, Notification, Setting)
 - [x] JWT auth, ADMIN/MEMBER, users API
-- [ ] Seed: admin + member, 10 mock mailboxes, 2,000 contacts / 3 lists, 3 campaigns, ~150 classified replies
+- [x] Seed: admin + member, 10 mock mailboxes, 2,000 contacts / 3 lists, 3 campaigns, ~150 classified replies (replayed through the real pipeline)
 
 ### Phase 3 — Mailboxes, contacts, import, suppression, validation
 
@@ -38,7 +38,7 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done & verified · `[!]` blo
 - [x] Redis Lua token bucket + randomised gaps; global concurrency
 - [x] Rotation (round-robin, sticky follow-ups); retries (4xx backoff ×5, 5xx bounce + suppression)
 - [x] Tests: crash idempotency, 3×50/day caps with 500 enrollments, windows, rotation, retries, bounces
-- [ ] Process-kill test (real worker processes killed mid-batch)
+- [x] Process-kill test (real worker processes SIGKILLed mid-batch: 0 duplicates)
 
 ### Phase 6 — Mock mailbox, simulator, inbox poller
 
@@ -60,5 +60,5 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done & verified · `[!]` blo
 
 ### Phase 10 — Load test, docs
 
-- [ ] `pnpm loadtest` → `docs/throughput-report.md` (10,000 sends/hour across 20 mock mailboxes)
-- [ ] README (architecture diagram, exactly-once-ish section, throughput numbers), `docs/portfolio.md`
+- [x] `pnpm loadtest` → `docs/throughput-report.md` (PASS: 11,556/h sustained, caps exact under crashes, tracking p95 9.8 ms)
+- [x] README (architecture diagram, exactly-once-ish section, throughput numbers), `docs/portfolio.md`
