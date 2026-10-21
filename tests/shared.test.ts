@@ -259,3 +259,18 @@ describe('email syntax', () => {
     ['a..b@x.com', false],
   ])('%s', (e, ok) => expect(isValidEmailSyntax(e)).toBe(ok));
 });
+
+describe('preview markers', () => {
+  it('shows missing variables as markers instead of blanks', () => {
+    const r = render(
+      'Hi {{firstName}} from {{city|your city}}',
+      { firstName: '' },
+      { seed: 's', html: true, markMissing: true },
+    );
+    expect(r.output).toBe(
+      'Hi <mark title="No value for this contact">{{firstName}}</mark> from your city',
+    );
+    expect(r.missing).toEqual(['firstName']);
+    expect(render('{{x}}', {}, { seed: 's', markMissing: true }).output).toBe('{{x}}');
+  });
+});

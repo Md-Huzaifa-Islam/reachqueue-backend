@@ -26,6 +26,8 @@ interface Slot {
   window: SendWindow;
   /** Left today: limit − sent − already queued. */
   remaining: number;
+  /** Today's cap is really used up (not just reserved by in-flight sends). */
+  capFull: boolean;
   /** Left in this tick (keeps the queue only slightly ahead of the throttle). */
   budget: number;
 }
@@ -91,7 +93,13 @@ async function tick(): Promise<TickResult> {
         m.minDelaySec > 0
           ? Math.ceil(cfg.SCHEDULER_INTERVAL_MS / (m.minDelaySec * 1000)) + 1
           : remaining;
-      s = { mailbox: m, window: mailboxWindow(m), remaining, budget: Math.min(remaining, perTick) };
+      s = {
+        mailbox: m,
+        window: mailboxWindow(m),
+        remaining,
+        capFull: (counter?.sent ?? 0) >= limit,
+        budget: Math.min(remaining, perTick),
+      };
       slots.set(m.id, s);
     }
     return s;
@@ -167,6 +175,8 @@ async function tick(): Promise<TickResult> {
           continue;
         }
         if (s.remaining <= 0) {
+          // In-flight sends may still end without sending; only a used-up cap means tomorrow.
+          if (!s.capFull) continue;
           later(
             e.id,
             nextOpenAll(startOfNextDay(t, s.mailbox.timezone), [s.window, campaignWindow]),
@@ -185,10 +195,10 @@ async function tick(): Promise<TickResult> {
         if (!candidates.length) {
           // Only tick budgets exhausted → next tick. Otherwise wait for the earliest opening.
           const active = await Promise.all(pool.filter((m) => m.status === 'ACTIVE').map(slotFor));
-          if (active.some((s) => isOpen(t, s.window) && s.remaining > 0)) continue;
+          if (active.some((s) => isOpen(t, s.window) && !s.capFull)) continue;
           const openings = active
             .map((s) =>
-              nextOpenAll(s.remaining > 0 ? t : startOfNextDay(t, s.mailbox.timezone), [
+              nextOpenAll(!s.capFull ? t : startOfNextDay(t, s.mailbox.timezone), [
                 s.window,
                 campaignWindow,
               ]),
