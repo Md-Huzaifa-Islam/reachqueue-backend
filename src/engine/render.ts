@@ -54,6 +54,7 @@ export function renderEmail(input: {
   sendAttemptId: string;
   threadSubject?: string | null;
   tracking?: boolean;
+  markMissing?: boolean;
 }): RenderedEmail {
   const settings = parseSettings(input.campaign.settings);
   const urls = trackingUrls(input.sendAttemptId);
@@ -63,14 +64,21 @@ export function renderEmail(input: {
   const sameThread = input.step.sameThread && input.threadSubject;
   const subjectR = sameThread
     ? null
-    : render(input.variant.subject, ctx, { seed: `${seed}:subject` });
+    : render(input.variant.subject, ctx, {
+        seed: `${seed}:subject`,
+        markMissing: input.markMissing ?? false,
+      });
   const subject = sameThread
     ? /^re:/i.test(input.threadSubject!)
       ? input.threadSubject!
       : `Re: ${input.threadSubject}`
     : subjectR!.output.replace(/\s+/g, ' ').trim();
 
-  const bodyR = render(input.variant.body, ctx, { seed: `${seed}:body`, html: true });
+  const bodyR = render(input.variant.body, ctx, {
+    seed: `${seed}:body`,
+    html: true,
+    markMissing: input.markMissing ?? false,
+  });
   let html = ensureHtml(bodyR.output);
   const sig = input.mailbox.signature.trim();
   if (sig) {

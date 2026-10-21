@@ -240,6 +240,7 @@ export async function previewCampaign(campaignId: string, contactId?: string) {
         sendAttemptId: 'preview',
         threadSubject,
         tracking: false,
+        markMissing: true,
       });
       return {
         variantId: v.id,

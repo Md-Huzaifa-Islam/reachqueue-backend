@@ -34,7 +34,11 @@ const escapeHtml = (s: string) =>
 export function render(
   template: string,
   ctx: TemplateContext,
-  opts: { seed: string; html?: boolean },
+  opts: {
+    seed: string;
+    html?: boolean;
+    /** Preview: show missing variables as `{{name}}` (marked in HTML). */ markMissing?: boolean;
+  },
 ): RenderResult {
   const missing = new Set<string>();
   const values: string[] = [];
@@ -45,6 +49,12 @@ export function render(
     if (!value) {
       if (fallback !== undefined) value = fallback.trim();
       else missing.add(name);
+    }
+    if (!value && fallback === undefined && opts.markMissing) {
+      values.push(
+        opts.html ? `<mark title="No value for this contact">{{${name}}}</mark>` : `{{${name}}}`,
+      );
+      return `\uE000${values.length - 1}\uE001`;
     }
     values.push(opts.html ? escapeHtml(value) : value);
     return `${values.length - 1}`;
