@@ -16,5 +16,5 @@
     "sourceMap": true,
     "types": ["node"]
   },
-  "include": ["src", "tests", "vitest.config.ts", "drizzle.config.ts"]
+  "include": ["src", "tests", "load-test", "vitest.config.ts"]
 }

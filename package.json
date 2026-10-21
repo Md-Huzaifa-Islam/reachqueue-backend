@@ -15,7 +15,7 @@
     "dev:workers": "tsx watch --env-file-if-exists=.env src/workers/main.ts all",
     "start": "node dist/api/main.js",
     "start:workers": "node dist/workers/main.js",
-    "lint": "eslint src tests",
+    "lint": "eslint src tests load-test",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "format": "prettier --write .",
