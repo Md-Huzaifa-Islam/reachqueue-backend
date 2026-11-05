@@ -142,66 +142,71 @@ export async function processImport(importId: string): Promise<void> {
           (c) => [c.email, c],
         ),
       );
-      await db().$transaction(async (tx) => {
-        for (const v of chunk) {
-          const d = v.data as {
-            firstName: string | null;
-            lastName: string | null;
-            company: string | null;
-            title: string | null;
-            vars: Record<string, string>;
-            domain: string;
-          };
-          const prev = existing.get(v.email);
-          const reason = suppressed.get(v.email);
-          const status =
-            reason === 'BOUNCED'
-              ? 'BOUNCED'
-              : reason === 'UNSUBSCRIBED'
-                ? 'UNSUBSCRIBED'
-                : reason
-                  ? 'BLOCKED'
-                  : undefined;
-          let id: string;
-          if (prev) {
-            const prevVars = (
-              prev.vars && typeof prev.vars === 'object' ? prev.vars : {}
-            ) as Record<string, string>;
-            await tx.contact.update({
-              where: { id: prev.id },
-              data: {
-                firstName: prev.firstName ?? d.firstName,
-                lastName: prev.lastName ?? d.lastName,
-                company: prev.company ?? d.company,
-                title: prev.title ?? d.title,
-                vars: { ...d.vars, ...prevVars },
-              },
+      await db().$transaction(
+        async (tx) => {
+          for (const v of chunk) {
+            const d = v.data as {
+              firstName: string | null;
+              lastName: string | null;
+              company: string | null;
+              title: string | null;
+              vars: Record<string, string>;
+              domain: string;
+            };
+            const prev = existing.get(v.email);
+            const reason = suppressed.get(v.email);
+            const status =
+              reason === 'BOUNCED'
+                ? 'BOUNCED'
+                : reason === 'UNSUBSCRIBED'
+                  ? 'UNSUBSCRIBED'
+                  : reason
+                    ? 'BLOCKED'
+                    : undefined;
+            let id: string;
+            if (prev) {
+              const prevVars = (
+                prev.vars && typeof prev.vars === 'object' ? prev.vars : {}
+              ) as Record<string, string>;
+              await tx.contact.update({
+                where: { id: prev.id },
+                data: {
+                  firstName: prev.firstName ?? d.firstName,
+                  lastName: prev.lastName ?? d.lastName,
+                  company: prev.company ?? d.company,
+                  title: prev.title ?? d.title,
+                  vars: { ...d.vars, ...prevVars },
+                },
+              });
+              id = prev.id;
+              updated++;
+            } else {
+              const c = await tx.contact.create({
+                data: {
+                  email: v.email,
+                  domain: d.domain,
+                  firstName: d.firstName,
+                  lastName: d.lastName,
+                  company: d.company,
+                  title: d.title,
+                  vars: d.vars,
+                  ...(status ? { status } : {}),
+                },
+              });
+              id = c.id;
+              imported++;
+            }
+            await tx.contactListMember.upsert({
+              where: { listId_contactId: { listId: job.listId, contactId: id } },
+              create: { listId: job.listId, contactId: id },
+              update: {},
             });
-            id = prev.id;
-            updated++;
-          } else {
-            const c = await tx.contact.create({
-              data: {
-                email: v.email,
-                domain: d.domain,
-                firstName: d.firstName,
-                lastName: d.lastName,
-                company: d.company,
-                title: d.title,
-                vars: d.vars,
-                ...(status ? { status } : {}),
-              },
-            });
-            id = c.id;
-            imported++;
           }
-          await tx.contactListMember.upsert({
-            where: { listId_contactId: { listId: job.listId, contactId: id } },
-            create: { listId: job.listId, contactId: id },
-            update: {},
-          });
-        }
-      });
+          // ~1000 sequential queries per 500-row chunk: Prisma's 5 s default is too tight on a
+          // busy server (the VPS seed hit 5003 ms).
+        },
+        { timeout: 60_000, maxWait: 10_000 },
+      );
       await db().importJob.update({
         where: { id: job.id },
         data: { imported, updated, skipped, totalRows: rows.length },
