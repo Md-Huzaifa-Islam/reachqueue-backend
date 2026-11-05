@@ -45,7 +45,7 @@ export class ImapInboxReader implements InboxReader {
   constructor(private readonly creds: ImapCredentials) {}
 
   async fetchSince(cursor: string | null, limit: number): Promise<FetchResult> {
-    const client = imapClient(this.creds);
+    const client = await imapClient(this.creds);
     await client.connect();
     try {
       const lock = await client.getMailboxLock('INBOX');

@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 
 import { config } from '../config.js';
+import { assertPublicUrl } from '../lib/net-guard.js';
 
 /** A hot lead pushed to the CRM. */
 export interface LeadPayload {
@@ -46,6 +47,7 @@ export async function postSigned(
   data: unknown,
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ status: number; body: string }> {
+  await assertPublicUrl(url);
   const body = JSON.stringify({ event, data, sentAt: new Date().toISOString() });
   const res = await fetchImpl(url, {
     method: 'POST',
@@ -56,6 +58,8 @@ export async function postSigned(
       'x-reachqueue-signature': signBody(body, config().WEBHOOK_SIGNING_SECRET),
     },
     body,
+    // A redirect could point at a private address the check above never saw.
+    redirect: 'manual',
     signal: AbortSignal.timeout(10_000),
   });
   const text = (await res.text()).slice(0, 1000);

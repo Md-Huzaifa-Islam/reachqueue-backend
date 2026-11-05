@@ -3,6 +3,7 @@ import { ImapFlow } from 'imapflow';
 
 import { db } from '../lib/db.js';
 import { decryptJson } from '../lib/crypto.js';
+import { assertPublicHost } from '../lib/net-guard.js';
 import { now } from '../lib/clock.js';
 import { redis } from '../lib/redis.js';
 import { domainOf } from '../shared/email.js';
@@ -163,7 +164,12 @@ export class SmtpTransport implements MailTransport {
     private readonly imap: ImapCredentials | null,
   ) {}
 
-  private transporter() {
+  private async transporter() {
+    try {
+      await assertPublicHost(this.smtp.host);
+    } catch (err) {
+      throw new SendError('mailbox', (err as Error).message);
+    }
     return nodemailer.createTransport({
       host: this.smtp.host,
       port: this.smtp.port,
@@ -176,7 +182,7 @@ export class SmtpTransport implements MailTransport {
   }
 
   async send(mail: OutgoingEmail) {
-    const t = this.transporter();
+    const t = await this.transporter();
     try {
       const info = await t.sendMail({
         from: { name: mail.from.name, address: mail.from.email },
@@ -206,7 +212,7 @@ export class SmtpTransport implements MailTransport {
   }
 
   async verify() {
-    const t = this.transporter();
+    const t = await this.transporter();
     try {
       await t.verify();
     } catch (err) {
@@ -215,7 +221,7 @@ export class SmtpTransport implements MailTransport {
       t.close();
     }
     if (this.imap) {
-      const client = imapClient(this.imap);
+      const client = await imapClient(this.imap);
       await client.connect();
       await client.logout();
     }
@@ -224,7 +230,8 @@ export class SmtpTransport implements MailTransport {
   /** Looks for the Message-ID in the Sent folder; absence is not proof, so it stays "unknown". */
   async wasDelivered(messageId: string): Promise<DeliveryCheck> {
     if (!this.imap) return 'unknown';
-    const client = imapClient(this.imap);
+    const client = await imapClient(this.imap).catch(() => null);
+    if (!client) return 'unknown';
     try {
       await client.connect();
       const boxes = await client.list();
@@ -245,7 +252,8 @@ export class SmtpTransport implements MailTransport {
   }
 }
 
-export function imapClient(c: ImapCredentials): ImapFlow {
+export async function imapClient(c: ImapCredentials): Promise<ImapFlow> {
+  await assertPublicHost(c.host);
   return new ImapFlow({
     host: c.host,
     port: c.port,

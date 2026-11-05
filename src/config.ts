@@ -57,6 +57,10 @@ const schema = z.object({
   REPLY_SIM_MIN_DELAY_S: int(10),
   REPLY_SIM_MAX_DELAY_S: int(50),
   LOGIN_RATE_LIMIT_PER_MINUTE: int(10),
+  /** Let webhooks and SMTP/IMAP reach private/loopback addresses (tests, a local mail catcher). */
+  ALLOW_PRIVATE_URLS: bool.default(false),
+  /** Bull Board at /admin/queues can look but not retry, clean or remove jobs (public demo). */
+  QUEUE_BOARD_READ_ONLY: bool.default(false),
   /** BullMQ job lock and stalled-job check; a killed worker's jobs are redelivered after these. */
   WORKER_LOCK_MS: int(30_000),
   WORKER_STALLED_INTERVAL_MS: int(30_000),

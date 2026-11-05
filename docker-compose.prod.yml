@@ -1,0 +1,53 @@
+# Production override for the VPS:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait
+# - publishes no ports (Docker bypasses ufw); Caddy reaches the API over the `proxy` network
+#   as `reachqueue-api`, only for the recipient-facing paths (/t/*, /u/*, /admin/queues);
+# - every secret and public URL must come from `.env` (no dev fallbacks);
+# - the SSRF guard is always on (webhooks, SMTP/IMAP hosts).
+x-prod-env: &prod-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://${POSTGRES_USER:-reachqueue}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-reachqueue}
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  CREDENTIALS_KEY: ${CREDENTIALS_KEY:?set CREDENTIALS_KEY in .env}
+  TRACKING_SECRET: ${TRACKING_SECRET:?set TRACKING_SECRET in .env}
+  WEBHOOK_SIGNING_SECRET: ${WEBHOOK_SIGNING_SECRET:?set WEBHOOK_SIGNING_SECRET in .env}
+  APP_URL: ${APP_URL:?set APP_URL in .env}
+  PUBLIC_API_URL: ${PUBLIC_API_URL:?set PUBLIC_API_URL in .env}
+  CORS_ORIGINS: ${CORS_ORIGINS:?set CORS_ORIGINS in .env}
+  ALLOW_PRIVATE_URLS: 'false'
+  QUEUE_BOARD_READ_ONLY: ${QUEUE_BOARD_READ_ONLY:-true}
+
+services:
+  postgres:
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+
+  redis:
+    ports: !reset []
+
+  api:
+    ports: !reset []
+    environment: *prod-env
+    networks:
+      default:
+        aliases: [api]
+      proxy:
+        aliases: [reachqueue-api]
+
+  scheduler:
+    environment: *prod-env
+  sender:
+    environment: *prod-env
+  inbox-poller:
+    environment: *prod-env
+  classifier:
+    environment: *prod-env
+  webhooks:
+    environment: *prod-env
+  reply-simulator:
+    environment: *prod-env
+
+networks:
+  proxy:
+    external: true

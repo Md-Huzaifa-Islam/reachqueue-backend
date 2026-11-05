@@ -15,4 +15,5 @@ Object.assign(process.env, {
   MX_PROVIDER: 'mock',
   SEND_LEASE_SECONDS: '120',
   LOGIN_RATE_LIMIT_PER_MINUTE: '1000',
+  ALLOW_PRIVATE_URLS: 'true',
 });

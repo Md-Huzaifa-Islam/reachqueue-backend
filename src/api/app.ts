@@ -111,7 +111,9 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Bull Board at /admin/queues (HTTP Basic auth with an admin account).
   const board = new FastifyAdapter();
   createBullBoard({
-    queues: QUEUES.map((n) => new BullMQAdapter(queue(n))),
+    queues: QUEUES.map(
+      (n) => new BullMQAdapter(queue(n), { readOnlyMode: cfg.QUEUE_BOARD_READ_ONLY }),
+    ),
     serverAdapter: board,
     options: { uiConfig: { boardTitle: 'ReachQueue queues' } },
   });
