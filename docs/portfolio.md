@@ -6,6 +6,12 @@ Everything here is real and measured, except the items marked **TODO (owner)**, 
 
 ReachQueue: Cold Email Sequence Engine | Node.js, BullMQ, Redis, PostgreSQL, AI Reply Classification
 
+## Live demo
+
+**https://reachqueue.huzaifaswe.com** (password `Demo1234!` for every account): `admin@reachqueue.dev`, `member@reachqueue.dev`.
+
+Runs on the owner's VPS with seeded demo data and mock providers (no real SMS, email, payments or LLM calls), and the demo data resets nightly.
+
 ## Case study
 
 **Problem.** Outbound tools must send thousands of emails across many mailboxes without breaking limits, sending duplicates, or missing replies. That's a hard distributed-systems problem behind a simple UI.
@@ -36,7 +42,7 @@ Frontend repo `docs/screenshots/` (light, and `*-dark.png`): `campaigns`, `campa
 
 | Item                                                                                                         | Where it goes                                                                                             | Status       |
 | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | ------------ |
-| Live demo URL                                                                                                | here + both READMEs                                                                                       | TODO (owner) |
+| Live demo URL | here | Done (2026-11-06): https://reachqueue.huzaifaswe.com |
 | Loom video URL (script above)                                                                                | here + Upwork                                                                                             | TODO (owner) |
 | Hero GIF: mock-inbox reply turning into a classified Unibox entry                                            | `reachqueue-frontend/docs/hero.gif`, top of both READMEs                                                  | TODO (owner) |
 | OpenAI and/or Anthropic API key                                                                              | backend `.env`: `LLM_PROVIDER` + key (mock until then); then review a few replies to measure LLM accuracy | TODO (owner) |
