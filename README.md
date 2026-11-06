@@ -105,7 +105,7 @@ pnpm dev:workers        # all worker roles in one process
 
 ```bash
 pnpm lint && pnpm typecheck
-pnpm test        # 66 tests; needs the compose Postgres + Redis (uses database reachqueue_test and Redis db 1)
+pnpm test        # 70 tests; needs the compose Postgres + Redis (uses database reachqueue_test and Redis db 1)
 pnpm loadtest    # ~13 min, writes docs/throughput-report.md (keep the machine otherwise idle)
 ```
 
